@@ -28,7 +28,7 @@ const PERM = {
   "/host/demo": MGR, "/host/reset": MGR, "/host/demo/restart": MGR, "/host/mesas": MGR, "/host/mesas/demo": MGR,
   "/host/order": [...MGR, "cocina", "mesero"], "/host/call": [...MGR, "mesero"], "/host/table": [...MGR, "mesero"],
   "/host/club": MGR, "/host/club/member": MGR, "/host/club/promo": MGR,
-  "/host/users": MGR, "/host/activity": MGR,
+  "/host/users": MGR, "/host/activity": MGR, "/host/export": MGR,
 };
 const SESSION_DAYS = 60;
 
@@ -1000,6 +1000,15 @@ export class Fila {
       const isMgr = MGR.includes(me.role);
 
       if (p === "/host/state") return json(this.hostState(me.role));
+      // pedidos del día para hoja de cálculo: sirve para compararlos contra el corte del punto de venta
+      if (p === "/host/export" && method === "GET") {
+        const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: this.s.tz, hour: "2-digit", minute: "2-digit", hour12: false });
+        const ST = { nuevo: "Nuevo", prep: "Preparando", listo: "Listo", entregado: "Entregado", cancelado: "Cancelado" };
+        const rows = [];
+        this.s.orders.filter((o) => !o.demo || this.cfg.demo).forEach((o) => o.items.forEach((it) => rows.push({ hora: fmt.format(new Date(o.t0)), mesa: o.m, pedido: o.n, producto: it.n, cantidad: it.q, nota: it.note || "", estado: ST[o.status] || o.status, minutos: o.tReady ? Math.round((o.tReady - o.t0) / 60000) : "", socio: o.mid ? "sí" : "no" })));
+        this.logEv(me, "datos", "Descargó los pedidos del día");
+        return json({ day: this.s.day, rows });
+      }
       if (p === "/host/action" && method === "POST") {
         const e = this.s.entries.find((x) => x.id === body.id);
         if (!e) return json({ error: "No existe" }, 404);
