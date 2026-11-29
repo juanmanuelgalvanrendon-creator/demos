@@ -75,6 +75,7 @@ body[data-role="cocina"] .cols{grid-template-columns:1fr 1fr}
 @keyframes edge{50%{box-shadow:0 0 0 4px rgba(154,54,36,.45)}}
 @media (prefers-reduced-motion:reduce){.tk.age-r{animation:none}}
 .tk .who{font-size:12px;font-weight:800;color:var(--olive2);padding:8px 14px 0}
+.tk .stn{font:700 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mut);padding:9px 14px 0}
 .tk ul{list-style:none;padding:8px 14px 4px;border-bottom:1.5px dashed #d8d1c2}
 .tk li{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:10px;padding:6px 0;font-size:16px;font-weight:700;line-height:1.25}
 body[data-role="cocina"] .tk li{font-size:18px}
@@ -105,6 +106,7 @@ body[data-role="todo"] aside.side,body[data-role="cocina"] aside.side{position:s
 .call .tx{flex:1;font-size:14.5px;font-weight:800;line-height:1.25}
 .call .tx small{display:block;font-weight:600;font-size:12px;color:rgba(31,35,27,.82)}
 .call.alerta .tx small{color:rgba(255,255,255,.85)}
+.call .tx small.bd{font-weight:800;font-size:13px;color:#7a3a14}
 .call .btn{height:46px;padding:0 14px;font-size:13.5px}
 .call.alerta .btn{background:#fff;color:#9a3624}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
@@ -199,6 +201,7 @@ body[data-role="todo"] aside.side,body[data-role="cocina"] aside.side{position:s
 <button class="snd hide" id="snd" type="button"><b>Empezar turno</b><span>Toca aquí para activar el sonido de los avisos y que la pantalla no se apague.</span></button>
 
 <script src="/higuera/fila.js"></script>
+<script src="/higuera/carta.js"></script>
 <script>
 (() => {
 const { api, live, store, esc, ago, toast, alarm, say, wake, unlockAudio, pushSubscribe } = HG;
@@ -279,6 +282,16 @@ setInterval(() => {
 /* ---------- pintar ---------- */
 const mins = (t) => Math.floor((Date.now() - t) / 60000);
 function tmCls(o) { const m = mins(o.t0); return o.status === "listo" ? (mins(o.tUpd) >= 4 ? "r" : "") : m >= 15 ? "r" : m >= 10 ? "w" : ""; }
+// estación de cada producto: lo de café y bebidas sale de la barra; lo demás, de cocina
+const STN = (n) => { const it = window.CARTA && CARTA.ITEMS.find((x) => x.n === n); return it && (it.cat === "cafe" || it.cat === "bebidas") ? "barra" : "cocina"; };
+const billTx = (c) => [c.pay === "tarjeta" ? "Tarjeta: lleva la terminal" : c.pay === "efectivo" ? "Efectivo" : c.pay === "transferencia" ? "Transferencia" : "", c.split ? "Cuentas separadas" : "", c.fac ? "Pide factura" : ""].filter(Boolean).join(" · ");
+const billSay = (c) => (c.pay === "tarjeta" ? ", paga con tarjeta" : c.pay === "efectivo" ? ", paga en efectivo" : c.pay === "transferencia" ? ", paga con transferencia" : "") + (c.split ? ", cuentas separadas" : "") + (c.fac ? ", con factura" : "");
+function itemsHtml(o) {
+  const li = (it) => `<li><span class="q${it.q > 1 ? " multi" : ""}">${it.q}×</span><span>${esc(it.n)}${it.note ? `<i>${esc(it.note)}</i>` : ""}</span></li>`;
+  const g = [["cocina", "Cocina"], ["barra", "Barra"]].map(([k, l]) => [l, o.items.filter((it) => STN(it.n) === k)]).filter((x) => x[1].length);
+  // si el pedido trae platillos y bebidas, se separan para que cada estación encuentre lo suyo
+  return g.length > 1 ? g.map(([l, its]) => `<div class="stn">${l}</div><ul>${its.map(li).join("")}</ul>`).join("") : `<ul>${o.items.map(li).join("")}</ul>`;
+}
 function ticket(o, isNew) {
   const next = { nuevo: ["start", "Empezar", "btn-ink"], prep: ["ready", "Listo", "btn-ok"], listo: ["deliver", "Entregado", "btn-terra"] }[o.status];
   const can = !(ROLE === "cocina" && o.status === "listo") && !(ROLE === "meseros" && o.status !== "listo");
@@ -286,7 +299,7 @@ function ticket(o, isNew) {
   return `<article class="tk c-${o.status}${isNew ? " new" : ""}${age ? " age-" + age : ""}">
     <div class="hd"><span class="ms">Mesa ${o.m}<small>#${String(o.n).padStart(3, "0")}</small></span><span class="tm ${tmCls(o)}" data-t="${o.status === "listo" ? o.tUpd : o.t0}" data-pre="${o.status === "listo" ? "listo " : ""}">${o.status === "listo" ? "listo " : ""}${ago(o.status === "listo" ? o.tUpd : o.t0)}</span></div>
     ${o.who ? `<div class="who">${o.member ? "Club · " : ""}${esc(o.who)}</div>` : ""}
-    <ul>${o.items.map((it) => `<li><span class="q${it.q > 1 ? " multi" : ""}">${it.q}×</span><span>${esc(it.n)}${it.note ? `<i>${esc(it.note)}</i>` : ""}</span></li>`).join("")}</ul>
+    ${itemsHtml(o)}
     ${o.note ? `<div class="gn">Nota: ${esc(o.note)}</div>` : ""}
     ${can ? `<div class="ac"><button class="btn ${next[2]}" type="button" data-o="${o.id}" data-a="${next[0]}">${next[1]}</button></div>
     ${ME && ME.role === "mesero" ? "" : `<div class="sm">${o.status !== "nuevo" ? `<button type="button" data-o="${o.id}" data-a="back">Regresar un paso</button>` : "<span></span>"}<button type="button" class="dg" data-o="${o.id}" data-a="cancel">Cancelar</button></div>`}` : ""}
@@ -306,7 +319,7 @@ function paint() {
   if (!first) {
     const al = newC.find((c) => c.kind === "alerta");
     if (ROLE !== "cocina" && al) { ring("alerta", `Mesa ${al.m} calificó ${al.stars} de 5. Que pase el gerente.`); toast(`Mesa ${al.m}: calificación baja`); }
-    else if (ROLE !== "cocina" && newC.length) { const c = newC[0]; ring("llamado", `Mesa ${c.m} ${c.kind === "cuenta" ? "pide la cuenta" : "llama al mesero"}`); toast(`Mesa ${c.m}: ${c.kind === "cuenta" ? "pide la cuenta" : "llama al mesero"}`); }
+    else if (ROLE !== "cocina" && newC.length) { const c = newC[0]; ring("llamado", `Mesa ${c.m} ${c.kind === "cuenta" ? "pide la cuenta" + billSay(c) : "llama al mesero"}`); toast(`Mesa ${c.m}: ${c.kind === "cuenta" ? "pide la cuenta" : "llama al mesero"}`); }
     else if (ROLE !== "meseros" && newO.length) { const o = newO[0]; ring("pedido", `Nuevo pedido, mesa ${o.m}`); toast(`Nuevo pedido · Mesa ${o.m}`); }
     else if (ROLE === "meseros" && newL.length) { const o = newL[0]; ring("pedido", `Pedido listo, mesa ${o.m}`); toast(`Listo para servir · Mesa ${o.m}`); }
   }
@@ -322,7 +335,7 @@ function paint() {
   if ($("#calls")) {
     const calls = H.calls.slice().sort((a, b) => (a.kind === "alerta" ? 0 : 1) - (b.kind === "alerta" ? 0 : 1) || a.t0 - b.t0);
     const lbl = (c) => c.kind === "cuenta" ? "Pide la cuenta" : c.kind === "alerta" ? `Calificó ${c.stars} de 5: que pase el gerente` : "Llama al mesero";
-    $("#calls").innerHTML = calls.length ? calls.map((c) => `<div class="call ${c.kind}"><span class="m">${c.m}</span><span class="tx">${lbl(c)}${c.text ? `<small>"${esc(c.text)}"</small>` : ""}<small data-t="${c.t0}" data-pre="hace ">hace ${ago(c.t0)}</small></span>${c.kind === "alerta" && ME && ME.role === "mesero" ? `<span class="gnote">Avísale al gerente</span>` : `<button class="btn btn-ink" type="button" data-c="${c.id}">${c.kind === "alerta" ? "El gerente ya pasó" : "Atendido"}</button>`}</div>`).join("") : `<div class="none">Ninguna mesa está llamando</div>`;
+    $("#calls").innerHTML = calls.length ? calls.map((c) => `<div class="call ${c.kind}"><span class="m">${c.m}</span><span class="tx">${lbl(c)}${c.text ? `<small>"${esc(c.text)}"</small>` : ""}${c.kind === "cuenta" && billTx(c) ? `<small class="bd">${billTx(c)}</small>` : ""}<small data-t="${c.t0}" data-pre="hace ">hace ${ago(c.t0)}</small></span>${c.kind === "alerta" && ME && ME.role === "mesero" ? `<span class="gnote">Avísale al gerente</span>` : `<button class="btn btn-ink" type="button" data-c="${c.id}">${c.kind === "alerta" ? "El gerente ya pasó" : "Atendido"}</button>`}</div>`).join("") : `<div class="none">Ninguna mesa está llamando</div>`;
     setN("cC", calls.length);
   }
   if ($("#tables")) $("#tables").innerHTML = H.tables.map((t) => { const al = t.mesero || t.cuenta; return `<button type="button" class="tb ${t.alerta ? "bad" : al ? "al" : t.orders ? "oc" : ""}" data-m="${t.m}" aria-label="Mesa ${t.m}"><b>${t.m}</b><small>${t.alerta ? "Gerente" : t.cuenta ? "Cuenta" : t.mesero ? "Llama" : t.pending ? t.pending + " en curso" : t.orders ? "Servida" : "Libre"}</small>${t.pending && !al && !t.alerta ? '<span class="dt"></span>' : ""}</button>`; }).join("");
@@ -339,7 +352,7 @@ function tableSheet(m) {
   const cs = H.calls.filter((c) => c.m === m);
   const st = { nuevo: "Nuevo", prep: "Preparando", listo: "Listo", entregado: "Entregado", cancelado: "Cancelado" };
   $("#sheet").innerHTML = `<button class="x" type="button" id="sx" aria-label="Cerrar">×</button><h3>Mesa ${m}</h3>
-    ${cs.length ? `<p class="note" style="color:var(--terra-d);font-weight:800">${cs.map((c) => (c.kind === "cuenta" ? "Pidió la cuenta" : c.kind === "alerta" ? `Calificó ${c.stars} de 5` : "Llamó al mesero") + " hace " + ago(c.t0)).join(" · ")}</p>` : ""}
+    ${cs.length ? `<p class="note" style="color:var(--terra-d);font-weight:800">${cs.map((c) => (c.kind === "cuenta" ? "Pidió la cuenta" + (billTx(c) ? " (" + billTx(c).toLowerCase() + ")" : "") : c.kind === "alerta" ? `Calificó ${c.stars} de 5` : "Llamó al mesero") + " hace " + ago(c.t0)).join(" · ")}</p>` : ""}
     ${os.length ? os.map((o) => `<div class="o"><b>#${String(o.n).padStart(3, "0")}</b><span>${st[o.status]} · hace ${ago(o.t0)}${o.who ? " · " + esc(o.who) : ""}</span><ul>${o.items.map((it) => `<li>${it.q} × ${esc(it.n)}${it.note ? " · " + esc(it.note) : ""}</li>`).join("")}</ul></div>`).join("") : `<p class="note">Sin pedidos abiertos en esta mesa.</p>`}
     ${pendM ? `<p class="note" style="color:#9a3624;font-weight:800">Ojo: ${pendM} ${pendM === 1 ? "pedido no se ha entregado" : "pedidos no se han entregado"}. Si cierras, se quitan de cocina.</p>` : ""}
     <button class="btn ${closeArm === m ? "btn-terra" : "btn-ink"}" type="button" id="closeT">${closeArm === m ? (pendM ? "Toca otra vez para cerrar de todos modos" : "Toca otra vez para liberar la mesa") : "Cerrar mesa (ya pagaron)"}</button>

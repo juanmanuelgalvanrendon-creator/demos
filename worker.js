@@ -32,6 +32,11 @@ const PERM = {
 };
 const SESSION_DAYS = 60;
 
+// Al pedir la cuenta el cliente puede decir cómo paga, si va separada y si necesita factura (todo es opcional)
+const BILL_PAYS = ["efectivo", "tarjeta", "transferencia"];
+const billDetail = (b) => ({ pay: BILL_PAYS.includes(b && b.pay) ? b.pay : "", split: !!(b && b.split === true), fac: !!(b && b.fac === true) });
+const billTxt = (c) => [c.pay === "tarjeta" ? "Paga con tarjeta: lleva la terminal" : c.pay === "efectivo" ? "Paga en efectivo" : c.pay === "transferencia" ? "Paga con transferencia" : "", c.split ? "Cuentas separadas" : "", c.fac ? "Pide factura" : ""].filter(Boolean).join(". ");
+
 // Servicios de notificaciones push a los que sí se permite enviar
 const PUSH_HOSTS = [/\.googleapis\.com$/, /\.push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.services\.mozilla\.com$/];
 
@@ -371,7 +376,7 @@ export class Fila {
       site: { ...(s.site || {}), soldout: this.siteState().soldout },
       mesas: s.mesas, tables: this.tablesView(),
       orders: s.orders.filter((o) => !o.closed || Date.now() - o.tUpd < 3600000).map((o) => ({ ...this.orderView(o), closed: !!o.closed, tReady: o.tReady || null })),
-      calls: s.calls.filter((c) => c.status === "open").map((c) => ({ id: c.id, m: c.m, kind: c.kind, t0: c.t0, demo: !!c.demo, stars: c.stars || 0, text: c.text || "" })),
+      calls: s.calls.filter((c) => c.status === "open").map((c) => ({ id: c.id, m: c.m, kind: c.kind, t0: c.t0, demo: !!c.demo, stars: c.stars || 0, text: c.text || "", pay: c.pay || "", split: !!c.split, fac: !!c.fac })),
       freed: (s.freed || []).filter((f) => Date.now() - f.t < 30 * 60000), staffPush: { cocina: (s.staff || []).filter((x) => x.role === "cocina").length, meseros: (s.staff || []).filter((x) => x.role === "meseros").length, gerente: (s.staff || []).filter((x) => x.role === "gerente").length },
       reviews: (s.reviews || []).slice(-40).reverse(), mesaToday: this.mesaStats(true), club: this.clubSummary(), promos: (s.promos || []).slice(-8).reverse(),
     };
@@ -400,7 +405,7 @@ export class Fila {
     return {
       v: s.v, now: Date.now(), name: s.name, m, on: M.on, mode: M.mode, reward: { visits: M.rewardVisits, text: M.rewardText },
       orders: s.orders.filter((o) => o.m === m && !o.closed).map((o) => this.orderView(o)),
-      calls: s.calls.filter((c) => c.m === m && c.status === "open" && c.kind !== "alerta").map((c) => ({ id: c.id, kind: c.kind, t0: c.t0 })),
+      calls: s.calls.filter((c) => c.m === m && c.status === "open" && c.kind !== "alerta").map((c) => ({ id: c.id, kind: c.kind, t0: c.t0, pay: c.pay || "", split: !!c.split, fac: !!c.fac })),
       site: this.siteState(), reviewUrl: M.reviewUrl, closed: this.closedMsg(),
       reviewed: (s.reviews || []).some((r) => r.m === m && !r.closed),
     };
@@ -425,11 +430,15 @@ export class Fila {
     const revs = (s.reviews || []).filter((r) => r.day === s.day && (withDemo || !r.demo));
     const resp = calls.filter((c) => c.tDone).map((c) => (c.tDone - c.t0) / 60000);
     const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : 0);
+    // cuentas pedidas desde la mesa y cómo dijeron que iban a pagar
+    const bills = (s.calls || []).filter((c) => (withDemo || !c.demo) && c.kind === "cuenta" && c.status !== "cancel");
+    const nPay = (k) => bills.filter((c) => (c.pay || "") === k).length;
     return {
       orders: real.length, items: Object.values(counts).reduce((a, b) => a + b, 0),
       top: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8),
       prepAvg: avg(prep), calls: calls.length, callsMesero: calls.filter((c) => c.kind === "mesero").length, callsCuenta: calls.filter((c) => c.kind === "cuenta").length, callAvg: avg(resp),
       byMember: real.filter((o) => o.mid).length,
+      bill: { n: bills.length, efectivo: nPay("efectivo"), tarjeta: nPay("tarjeta"), transferencia: nPay("transferencia"), sin: nPay(""), split: bills.filter((c) => c.split).length, fac: bills.filter((c) => c.fac).length },
       reviews: revs.length, rating: revs.length ? Math.round((revs.reduce((a, r) => a + r.stars, 0) / revs.length) * 10) / 10 : 0, low: revs.filter((r) => r.stars <= 3).length,
     };
   }
@@ -513,7 +522,7 @@ export class Fila {
     mk(5, [{ n: "Buttermilk waffles", q: 1, note: "" }, { n: "Cold brew", q: 1, note: "" }], "prep", 7);
     mk(7, [{ n: "Enfrijoladas", q: 1, note: "" }, { n: "Honey lavender latte", q: 1, note: "Con leche de avena" }], "listo", 12, "Diego");
     mk(9, [{ n: "French toast", q: 2, note: "" }, { n: "Americano", q: 2, note: "" }], "entregado", 30);
-    s.calls.push({ id: rid(), m: 9, kind: "cuenta", t0: now - 40000, status: "open", demo: true });
+    s.calls.push({ id: rid(), m: 9, kind: "cuenta", t0: now - 40000, status: "open", demo: true, pay: "tarjeta" });
     const rv = (m, stars, text, ago, who) => s.reviews.push({ id: rid(), m, t: now - ago * 60000, day: s.day, stars, text, who: who || "", demo: true, closed: true });
     rv(3, 5, "Los chilaquiles increíbles y nos atendieron rapidísimo.", 95, "Sofía"); rv(6, 4, "", 70); rv(8, 5, "", 40, "Rodrigo");
     [["Ana Treviño", "8110000001", 4, 9], ["Diego Garza", "8110000002", 2, 2], ["Sofía Cantú", "8110000003", 5, 11], ["Rodrigo Leal", "8110000004", 1, 1]].forEach(([n, ph, v, t], i) => {
@@ -779,11 +788,13 @@ export class Fila {
         if (c) { c.status = "cancel"; c.tDone = Date.now(); await this.save(); }
         return json({ ok: true });
       }
+      const det = kind === "cuenta" ? billDetail(body) : null;
       let c = this.s.calls.find((x) => x.m === m && x.kind === kind && x.status === "open");
       if (!c) {
-        c = { id: rid(), m, kind, t0: Date.now(), status: "open" }; this.s.calls.push(c); await this.save();
-        this.notifyStaff(["meseros"], { title: "Mesa " + m + (kind === "cuenta" ? " pide la cuenta" : " llama al mesero"), body: kind === "cuenta" ? "Lleva la cuenta a la mesa " + m + "." : "Pasa a la mesa " + m + ".", url: "/higuera/meseros/" });
-      }
+        c = { id: rid(), m, kind, t0: Date.now(), status: "open", ...(det || {}) }; this.s.calls.push(c); await this.save();
+        const extra = det ? billTxt(det) : "";
+        this.notifyStaff(["meseros"], { title: "Mesa " + m + (kind === "cuenta" ? " pide la cuenta" : " llama al mesero"), body: kind === "cuenta" ? "Lleva la cuenta a la mesa " + m + "." + (extra ? " " + extra + "." : "") : "Pasa a la mesa " + m + ".", url: "/higuera/meseros/" });
+      } else if (det && (det.pay || det.split || det.fac)) { Object.assign(c, det); await this.save(); }
       return json({ ok: true, id: c.id });
     }
 
@@ -1304,7 +1315,7 @@ export class Fila {
         mk(7, [{ n: "Enfrijoladas", q: 1, note: "" }, { n: "Honey lavender latte", q: 1, note: "Con leche de avena" }], "listo", 13, "Diego");
         mk(Math.min(9, M.count), [{ n: "French toast", q: 2, note: "" }, { n: "Americano", q: 2, note: "" }], "entregado", 26);
         this.s.calls.push({ id: rid(), m: Math.min(4, M.count), kind: "mesero", t0: now - 60000, status: "open", demo: true });
-        this.s.calls.push({ id: rid(), m: Math.min(9, M.count), kind: "cuenta", t0: now - 30000, status: "open", demo: true });
+        this.s.calls.push({ id: rid(), m: Math.min(9, M.count), kind: "cuenta", t0: now - 30000, status: "open", demo: true, pay: "tarjeta", split: true });
         const rv = (m, stars, text, ago, who) => { const r = { id: rid(), m, t: now - ago * 60000, day: this.s.day, stars, text, who: who || "", demo: true, closed: m !== Math.min(11, M.count) }; this.s.reviews.push(r); return r; };
         rv(3, 5, "Los chilaquiles increíbles y nos atendieron rapidísimo.", 95, "Sofía"); rv(6, 4, "", 70); rv(8, 5, "", 40, "Rodrigo");
         const low = rv(Math.min(11, M.count), 2, "Tardaron mucho con los cafés.", 2);

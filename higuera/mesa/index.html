@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="../hg.css">
 <style>
 :root{--top:62px;--tabs:68px}
+.seg button{min-height:44px}
 html,body{overflow-x:clip}
 body{background:var(--bg);padding-bottom:calc(var(--tabs) + env(safe-area-inset-bottom))}
 .app{max-width:560px;margin:0 auto;min-height:100vh}
@@ -403,7 +404,7 @@ function callBtn(kind) {
   const c = callState(kind);
   const L = kind === "mesero" ? ["Llamar al mesero", "Te atendemos en un momento", "Avisamos a tu mesero"] : ["Pedir la cuenta", "Te la llevamos a la mesa", "Tu cuenta va en camino"];
   return c
-    ? `<button class="callb act" type="button" data-cancel="${c.id}" aria-label="${L[2]}. Toca para cancelar"><span class="ic">${IC[kind]}</span><b>${L[2]}</b><small>${ago(c.t0, srvNow()) === "ahora" ? "Hace un momento" : "Hace " + ago(c.t0, srvNow())}</small><span class="x">Cancelar</span></button>`
+    ? `<button class="callb act" type="button" data-cancel="${c.id}" aria-label="${L[2]}. Toca para cancelar"><span class="ic">${IC[kind]}</span><b>${L[2]}</b><small>${ago(c.t0, srvNow()) === "ahora" ? "Hace un momento" : "Hace " + ago(c.t0, srvNow())}${kind === "cuenta" ? billNote(c) : ""}</small><span class="x">Cancelar</span></button>`
     : `<button class="callb" type="button" data-call="${kind}"><span class="ic">${IC[kind]}</span><b>${L[0]}</b><small>${L[1]}</small></button>`;
 }
 function stampsHtml(v, need) {
@@ -565,6 +566,22 @@ function callSheet() {
   openSheet(`<div class="bd2"><span class="k">Mesa ${M}</span><h3>¿En qué te ayudamos?</h3><div class="calls" style="margin-top:16px">${callBtn("mesero")}${callBtn("cuenta")}</div><p class="note">Le llega un aviso al equipo al instante.</p></div>`, "calls");
 }
 
+/* ---------- pedir la cuenta: cómo paga, si va separada y si necesita factura (todo es opcional) ---------- */
+const billNote = (c) => (c.pay ? " · " + c.pay : "") + (c.split ? " · separadas" : "") + (c.fac ? " · con factura" : "");
+function billSheet() {
+  const B = { pay: "", split: false, fac: false };
+  openSheet(`<div class="bd2"><span class="k">Mesa ${M}</span><h3>Pedir la cuenta</h3><p class="pair">Dinos cómo la quieres y te llevamos todo a la primera. Es opcional.</p>
+    <p class="k" id="payL" style="margin-top:18px">¿Cómo vas a pagar?</p>
+    <div class="seg" role="group" aria-labelledby="payL" style="margin-top:8px">${[["efectivo", "Efectivo"], ["tarjeta", "Tarjeta"], ["transferencia", "Transferencia"]].map(([v, l]) => `<button type="button" aria-pressed="false" data-pay="${v}">${l}</button>`).join("")}</div>
+    <p class="k" id="optL" style="margin-top:16px">¿Algo más?</p>
+    <div class="seg" role="group" aria-labelledby="optL" style="margin-top:8px"><button type="button" aria-pressed="false" data-bopt="split">Cuentas separadas</button><button type="button" aria-pressed="false" data-bopt="fac">Necesito factura</button></div>
+    <button class="btn btn-ink btn-block" type="button" id="billGo" style="margin-top:20px">Pedir la cuenta</button></div>`, "bill");
+  const sh = $("#sheet");
+  sh.querySelectorAll("[data-pay]").forEach((b) => b.onclick = () => { B.pay = B.pay === b.dataset.pay ? "" : b.dataset.pay; sh.querySelectorAll("[data-pay]").forEach((x) => { const on = x.dataset.pay === B.pay; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); });
+  sh.querySelectorAll("[data-bopt]").forEach((b) => b.onclick = () => { const k = b.dataset.bopt; B[k] = !B[k]; b.classList.toggle("on", B[k]); b.setAttribute("aria-pressed", B[k]); });
+  $("#billGo", sh).onclick = async () => { closeSheet(); await doCall("cuenta", B); };
+}
+
 /* ---------- calificación ---------- */
 const RATE = [[1, "Mal"], [2, "Regular"], [3, "Bien"], [4, "Muy bien"], [5, "Excelente"]];
 function rateCard() {
@@ -573,11 +590,12 @@ function rateCard() {
 }
 function rateSheet() {
   let st = 0;
-  openSheet(`<div class="bd2"><span class="k">Mesa ${M}</span><h3>¿Cómo estuvo tu visita?</h3><p class="pair">Nos ayuda a mejorar. Toma 10 segundos.</p>
+  openSheet(`<div class="bd2"><span class="k">Mesa ${M}</span><h3>¿Cómo estuvo tu visita?</h3><p class="pair">Nos ayuda a mejorar. Es opcional y toma 10 segundos.</p>
     <div class="rate" role="radiogroup" aria-label="Calificación del 1 al 5">${RATE.map(([n, l]) => `<button type="button" role="radio" aria-checked="false" aria-label="${n}: ${l}" data-rate="${n}"><b>${n}</b>${n === 1 || n === 5 ? `<span>${l}</span>` : ""}</button>`).join("")}</div>
     <label class="k" for="rtx" style="display:block;margin-top:16px">¿Algo que quieras contarnos? (opcional)</label><textarea class="ta" id="rtx" style="margin-top:8px" maxlength="300" placeholder="Lo que más te gustó o lo que podemos mejorar"></textarea>
-    <p class="err" id="rerr2" role="alert"></p><button class="btn btn-ink btn-block" type="button" id="rateGo" style="margin-top:6px" disabled>Elige del 1 al 5</button></div>`, "rate");
+    <p class="err" id="rerr2" role="alert"></p><button class="btn btn-ink btn-block" type="button" id="rateGo" style="margin-top:6px" disabled>Elige del 1 al 5</button><button class="lnk" type="button" id="rateSkip" style="display:block;margin:14px auto 0">Ahora no</button></div>`, "rate");
   const sh = $("#sheet");
+  $("#rateSkip", sh).onclick = closeSheet;
   sh.querySelectorAll("[data-rate]").forEach((b) => b.onclick = () => { st = +b.dataset.rate; sh.querySelectorAll("[data-rate]").forEach((x) => { x.classList.toggle("on", +x.dataset.rate === st); x.setAttribute("aria-checked", +x.dataset.rate === st); }); const g = $("#rateGo", sh); g.disabled = false; g.textContent = "Enviar calificación"; });
   $("#rateGo", sh).onclick = async () => {
     if (!st) { $("#rerr2", sh).textContent = "Elige del 1 al 5."; return; }
@@ -585,17 +603,18 @@ function rateSheet() {
     try {
       const r = await api("/mesa/review", { body: { m: M, k: K, stars: st, text: $("#rtx", sh).value, mid: S.club && S.club.id, mt: S.club && S.club.tok } });
       S.rated = true; render();
-      const g = `<a class="btn ${r.low ? "btn-ghost" : "btn-terra"} btn-block" href="${esc(r.reviewUrl)}" target="_blank" rel="noopener" style="margin-top:14px">${r.low ? "También puedes dejar tu reseña en Google" : "Dejar mi reseña en Google"}</a>`;
-      openSheet(`<div class="bd2 rvok"><div class="ic2">${IC.check}</div><h3>${r.low ? "Gracias por decírnoslo" : "¡Gracias!"}</h3><p class="pair" style="margin:8px auto 0;max-width:330px">${r.low ? "El gerente ya recibió tu comentario y pasa a tu mesa en un momento para arreglarlo." : "Nos alegra que lo hayas disfrutado. Si tienes un minuto, una reseña en Google le ayuda mucho a Higuera."}</p>${g}<button class="lnk" type="button" id="rvClose" style="margin-top:16px">${r.low ? "Cerrar" : "Ahora no"}</button></div>`, "rate");
+      // la liga a Google es la misma para todos, califiquen alto o bajo
+      const g = `<a class="btn btn-terra btn-block" href="${esc(r.reviewUrl)}" target="_blank" rel="noopener" style="margin-top:14px">Dejar mi reseña en Google</a>`;
+      openSheet(`<div class="bd2 rvok"><div class="ic2">${IC.check}</div><h3>${r.low ? "Gracias por decírnoslo" : "¡Gracias!"}</h3><p class="pair" style="margin:8px auto 0;max-width:330px">${r.low ? "El gerente ya recibió tu comentario y pasa a tu mesa en un momento para arreglarlo. Si quieres, también puedes dejar tu reseña en Google." : "Nos alegra que lo hayas disfrutado. Si tienes un minuto, una reseña en Google le ayuda mucho a Higuera."}</p>${g}<button class="lnk" type="button" id="rvClose" style="margin-top:16px">Ahora no</button></div>`, "rate");
     } catch (e) { $("#rerr2", sh).textContent = e.message; b.disabled = false; b.textContent = "Enviar calificación"; }
   };
 }
 
 /* ---------- acciones ---------- */
-async function doCall(kind) {
+async function doCall(kind, det) {
   unlockAudio();
   try {
-    await api("/mesa/call", { body: { m: M, k: K, kind } });
+    await api("/mesa/call", { body: { m: M, k: K, kind, ...(det || {}) } });
     toast(kind === "mesero" ? "Listo, avisamos a tu mesero" : "Listo, te llevamos la cuenta");
     if (navigator.vibrate) navigator.vibrate(60);
     if (kind === "cuenta" && S.st && !S.st.reviewed && !S.rated) setTimeout(rateSheet, 700);
@@ -663,7 +682,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.jump) { jump(t.dataset.jump); return; }
   if (t.dataset.callsheet) { callSheet(); return; }
   if (t.id === "welGo") { closeSheet(); return; }
-  if (t.dataset.call) { await doCall(t.dataset.call); if (sheetCtx === "calls") closeSheet(); return; }
+  if (t.dataset.call) { if (t.dataset.call === "cuenta") { billSheet(); return; } await doCall(t.dataset.call); if (sheetCtx === "calls") closeSheet(); return; }
   if (t.dataset.cancel) { await cancelCall(t.dataset.cancel); if (sheetCtx === "calls") closeSheet(); return; }
   if (t.id === "rateOpen") { rateSheet(); return; }
   if (t.id === "rvClose") { closeSheet(); return; }
